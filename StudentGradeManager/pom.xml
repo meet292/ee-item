@@ -17,11 +17,11 @@
     </properties>
 
     <dependencies>
-        <!-- Tomcat 10+ 使用 jakarta.servlet 命名空间，由容器提供 -->
+        <!-- Tomcat 9 使用 javax.servlet 命名空间，由容器提供 -->
         <dependency>
-            <groupId>jakarta.servlet</groupId>
-            <artifactId>jakarta.servlet-api</artifactId>
-            <version>5.0.0</version>
+            <groupId>javax.servlet</groupId>
+            <artifactId>javax.servlet-api</artifactId>
+            <version>4.0.1</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>
