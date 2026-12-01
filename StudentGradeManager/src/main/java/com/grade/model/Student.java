@@ -11,6 +11,8 @@ public class Student {
     private final String id;
     private String name;
     private final String className;
+    private String updatedBy;
+    private String updatedAt;
 
     /** 科目 -> 分数，按录入顺序保存 */
     private final Map<String, Double> scores = new LinkedHashMap<>();
@@ -35,6 +37,22 @@ public class Student {
 
     public String getClassName() {
         return className;
+    }
+
+    public String getUpdatedBy() {
+        return updatedBy;
+    }
+
+    public void setUpdatedBy(String updatedBy) {
+        this.updatedBy = updatedBy;
+    }
+
+    public String getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(String updatedAt) {
+        this.updatedAt = updatedAt;
     }
 
     public Map<String, Double> getScores() {

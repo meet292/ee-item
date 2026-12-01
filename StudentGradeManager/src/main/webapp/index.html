@@ -211,18 +211,27 @@
 
             <label for="name">姓名</label>
             <input type="text" id="name" placeholder="新增学生时填写" autocomplete="off">
+            <span></span>
 
             <label for="className">班级</label>
             <input type="text" id="className" placeholder="默认 4A班" autocomplete="off">
+            <span></span>
+
+            <label for="operator">操作人</label>
+            <input type="text" id="operator" maxlength="50" required placeholder="必填，最多 50 个字符" autocomplete="name">
+            <span></span>
 
             <label for="s0">语文成绩</label>
             <input type="number" id="s0" min="0" max="100" step="0.5" placeholder="0 ~ 100">
+            <span></span>
 
             <label for="s1">数学成绩</label>
             <input type="number" id="s1" min="0" max="100" step="0.5" placeholder="0 ~ 100">
+            <span></span>
 
             <label for="s2">英语成绩</label>
             <input type="number" id="s2" min="0" max="100" step="0.5" placeholder="0 ~ 100">
+            <span></span>
         </div>
 
         <div class="actions">
@@ -244,7 +253,7 @@
             <tr>
                 <th>学号</th><th>姓名</th><th>班级</th>
                 <th>语文</th><th>数学</th><th>英语</th>
-                <th>总分</th><th>平均分</th><th>状态</th>
+                <th>总分</th><th>平均分</th><th>状态</th><th>最近操作人</th><th>修改时间</th>
             </tr>
             </thead>
             <tbody id="queryBody"></tbody>
@@ -300,7 +309,7 @@
             <tr>
                 <th>学号</th><th>姓名</th><th>班级</th>
                 <th>语文</th><th>数学</th><th>英语</th>
-                <th>总分</th><th>平均分</th><th>状态</th>
+                <th>总分</th><th>平均分</th><th>状态</th><th>最近操作人</th><th>修改时间</th>
             </tr>
             </thead>
             <tbody id="listBody"></tbody>
@@ -308,7 +317,7 @@
     </section>
 </main>
 
-<footer>数据保存在本次运行的内存中，重启服务器后恢复为示例数据</footer>
+<footer>学生与成绩数据由 MySQL 8 持久化保存，重启服务器后数据仍然保留</footer>
 
 <script>
     const SUBJECTS = ['语文', '数学', '英语'];
@@ -359,7 +368,9 @@
             + cells
             + '<td>' + (student.total > 0 ? student.total.toFixed(2) : '<span class="muted">—</span>') + '</td>'
             + '<td>' + (student.total > 0 ? student.average.toFixed(2) : '<span class="muted">—</span>') + '</td>'
-            + '<td>' + statusBadge(student) + '</td>';
+            + '<td>' + statusBadge(student) + '</td>'
+            + '<td>' + (student.updatedBy ? escapeHtml(student.updatedBy) : '<span class="muted">—</span>') + '</td>'
+            + '<td>' + (student.updatedAt ? escapeHtml(student.updatedAt) : '<span class="muted">—</span>') + '</td>';
     }
 
     async function request(url, options) {
@@ -441,8 +452,18 @@
             setHint('学号不能为空', 'err');
             return;
         }
+        const operator = $('operator').value.trim();
+        if (!operator) {
+            setHint('操作人不能为空', 'err');
+            return;
+        }
+        if (operator.length > 50) {
+            setHint('操作人长度不能超过 50 个字符', 'err');
+            return;
+        }
         const params = new URLSearchParams();
         params.set('id', id);
+        params.set('operator', operator);
         params.set('name', $('name').value.trim());
         params.set('className', $('className').value.trim());
         SUBJECTS.forEach((subject, index) => {

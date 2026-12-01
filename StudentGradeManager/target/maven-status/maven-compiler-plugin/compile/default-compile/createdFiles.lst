@@ -1,3 +1,6 @@
+com\grade\util\DBUtil.class
+com\grade\model\Student.class
 com\grade\web\GradeServlet.class
 com\grade\service\GradeManager.class
-com\grade\model\Student.class
+com\grade\dao\StudentDao.class
+com\grade\dao\DataAccessException.class

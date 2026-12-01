@@ -1,5 +1,7 @@
 package com.grade.service;
 
+import com.grade.dao.DataAccessException;
+import com.grade.dao.StudentDao;
 import com.grade.model.Student;
 
 import java.util.ArrayList;
@@ -16,14 +18,28 @@ public class GradeManager {
     /** 本系统开设的科目 */
     public static final String[] SUBJECTS = {"语文", "数学", "英语"};
 
+    private final StudentDao studentDao = new StudentDao();
     private final List<Student> students = new ArrayList<>();
 
-    /** 新增学生，学号重复时返回 false */
-    public boolean addStudent(Student student) {
+    /** 从数据库重新加载学生与成绩，加载失败时保留原有内存数据。 */
+    public synchronized void reload() throws DataAccessException {
+        List<Student> loadedStudents = studentDao.findAll();
+        students.clear();
+        students.addAll(loadedStudents);
+    }
+
+    /** 事务保存学生及成绩，成功后重新加载数据库中的最新数据。 */
+    public synchronized void saveStudent(Student student, String operator) throws DataAccessException {
+        studentDao.save(student, operator);
+        reload();
+    }
+
+    /** 新增学生并持久化，学号重复时返回 false。 */
+    public synchronized boolean addStudent(Student student) throws DataAccessException {
         if (findById(student.getId()) != null) {
             return false;
         }
-        students.add(student);
+        saveStudent(student, "系统初始化");
         return true;
     }
 

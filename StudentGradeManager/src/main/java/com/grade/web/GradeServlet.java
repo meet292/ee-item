@@ -1,5 +1,6 @@
 package com.grade.web;
 
+import com.grade.dao.DataAccessException;
 import com.grade.model.Student;
 import com.grade.service.GradeManager;
 
@@ -22,30 +23,40 @@ import java.util.Map;
 public class GradeServlet extends HttpServlet {
 
     private GradeManager manager;
+    private volatile boolean initialized;
 
     @Override
     public void init() {
         manager = new GradeManager();
-        initSampleData();
+        try {
+            ensureInitialized();
+        } catch (DataAccessException e) {
+            log("数据库初始化失败，请检查数据库配置和连接。", e);
+        }
     }
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
             throws IOException {
         prepare(request, response);
-        String path = request.getPathInfo();
-        if (path == null) {
-            path = "";
-        }
-        switch (path) {
-            case "/students":
-                sendStudents(request, response);
-                break;
-            case "/stats":
-                sendStats(response);
-                break;
-            default:
-                sendJson(response, 404, "{\"ok\":false,\"message\":\"接口不存在\"}");
+        try {
+            ensureInitialized();
+            String path = request.getPathInfo();
+            if (path == null) {
+                path = "";
+            }
+            switch (path) {
+                case "/students":
+                    sendStudents(request, response);
+                    break;
+                case "/stats":
+                    sendStats(response);
+                    break;
+                default:
+                    sendJson(response, 404, "{\"ok\":false,\"message\":\"接口不存在\"}");
+            }
+        } catch (DataAccessException e) {
+            sendDatabaseError(response);
         }
     }
 
@@ -53,14 +64,38 @@ public class GradeServlet extends HttpServlet {
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws IOException {
         prepare(request, response);
-        String path = request.getPathInfo();
-        if (path == null) {
-            path = "";
+        try {
+            ensureInitialized();
+            String path = request.getPathInfo();
+            if (path == null) {
+                path = "";
+            }
+            if ("/save".equals(path)) {
+                handleSave(request, response);
+            } else {
+                sendJson(response, 404, "{\"ok\":false,\"message\":\"接口不存在\"}");
+            }
+        } catch (DataAccessException e) {
+            sendDatabaseError(response);
         }
-        if ("/save".equals(path)) {
-            handleSave(request, response);
-        } else {
-            sendJson(response, 404, "{\"ok\":false,\"message\":\"接口不存在\"}");
+    }
+
+    /** 初始化失败时允许后续请求重试；仅在数据库无学生时写入示例数据。 */
+    private void ensureInitialized() throws DataAccessException {
+        if (initialized) {
+            return;
+        }
+        synchronized (this) {
+            if (initialized) {
+                return;
+            }
+            synchronized (manager) {
+                manager.reload();
+                if (manager.getStudentCount() == 0) {
+                    initSampleData();
+                }
+            }
+            initialized = true;
         }
     }
 
@@ -99,16 +134,31 @@ public class GradeServlet extends HttpServlet {
     // ==================== 录入 / 修改 ====================
 
     private void handleSave(HttpServletRequest request, HttpServletResponse response)
-            throws IOException {
+            throws IOException, DataAccessException {
         String id = trim(request.getParameter("id"));
         if (id.isEmpty()) {
             sendJson(response, 400, "{\"ok\":false,\"message\":\"学号不能为空\"}");
+            return;
+        }
+        if (id.length() > 32) {
+            sendJson(response, 400, "{\"ok\":false,\"message\":\"学号长度不能超过 32 个字符\"}");
+            return;
+        }
+
+        String operator = trim(request.getParameter("operator"));
+        if (operator.isEmpty()) {
+            sendJson(response, 400, "{\"ok\":false,\"message\":\"操作人不能为空\"}");
+            return;
+        }
+        if (operator.length() > 50) {
+            sendJson(response, 400, "{\"ok\":false,\"message\":\"操作人长度不能超过 50 个字符\"}");
             return;
         }
 
         String[] subjects = GradeManager.SUBJECTS;
         double[] values = new double[subjects.length];
         boolean[] provided = new boolean[subjects.length];
+        boolean changed = false;
         for (int i = 0; i < subjects.length; i++) {
             String text = trim(request.getParameter(subjects[i]));
             if (text.isEmpty()) {
@@ -116,56 +166,77 @@ public class GradeServlet extends HttpServlet {
             }
             try {
                 double score = Double.parseDouble(text);
-                if (score < 0 || score > 100) {
+                if (!Double.isFinite(score) || score < 0 || score > 100) {
                     sendJson(response, 400,
-                            "{\"ok\":false,\"message\":\"" + subjects[i] + "成绩必须在 0~100 之间\"}");
+                            "{\"ok\":false,\"message\":\"" + subjects[i] + "成绩必须是 0~100 之间的有效数字\"}");
                     return;
                 }
                 values[i] = score;
                 provided[i] = true;
+                changed = true;
             } catch (NumberFormatException e) {
                 sendJson(response, 400,
                         "{\"ok\":false,\"message\":\"" + subjects[i] + "成绩请输入数字\"}");
                 return;
             }
         }
+        if (!changed) {
+            sendJson(response, 400, "{\"ok\":false,\"message\":\"没有填写任何成绩，未保存\"}");
+            return;
+        }
 
         synchronized (manager) {
-            Student student = manager.findById(id);
-            boolean isNew = false;
-            if (student == null) {
+            Student existing = manager.findById(id);
+            boolean isNew = existing == null;
+            Student student;
+            if (isNew) {
                 String name = trim(request.getParameter("name"));
                 if (name.isEmpty()) {
                     sendJson(response, 400, "{\"ok\":false,\"message\":\"新增学生必须填写姓名\"}");
+                    return;
+                }
+                if (name.length() > 50) {
+                    sendJson(response, 400, "{\"ok\":false,\"message\":\"姓名长度不能超过 50 个字符\"}");
                     return;
                 }
                 String className = trim(request.getParameter("className"));
                 if (className.isEmpty()) {
                     className = "4A班";
                 }
+                if (className.length() > 50) {
+                    sendJson(response, 400, "{\"ok\":false,\"message\":\"班级长度不能超过 50 个字符\"}");
+                    return;
+                }
                 student = new Student(id, name, className);
-                manager.addStudent(student);
-                isNew = true;
+            } else {
+                student = copyStudent(existing);
             }
 
-            boolean changed = false;
             for (int i = 0; i < subjects.length; i++) {
                 if (provided[i]) {
                     student.setScore(subjects[i], values[i]);
-                    changed = true;
                 }
             }
-            if (!changed) {
-                sendJson(response, 400, "{\"ok\":false,\"message\":\"没有填写任何成绩，未保存\"}");
-                return;
-            }
 
+            manager.saveStudent(student, operator);
+            Student savedStudent = manager.findById(id);
             String message = (isNew ? "已新增学生并保存成绩：" : "已更新成绩：")
-                    + student.getName() + "（" + student.getId() + "）";
+                    + savedStudent.getName() + "（" + savedStudent.getId() + "）";
             sendJson(response, 200,
                     "{\"ok\":true,\"message\":\"" + escape(message) + "\",\"student\":"
-                            + studentJson(student) + "}");
+                            + studentJson(savedStudent) + "}");
         }
+    }
+
+    /** 深拷贝学生及成绩，避免数据库保存失败时修改当前内存对象。 */
+    private Student copyStudent(Student source) {
+        Student copy = new Student(source.getId(), source.getName(), source.getClassName());
+        for (Map.Entry<String, Double> entry : source.getScores().entrySet()) {
+            copy.setScore(entry.getKey(), entry.getValue());
+        }
+        copy.setUpdatedBy(source.getUpdatedBy());
+        copy.setUpdatedAt(source.getUpdatedAt());
+        return copy;
     }
 
     // ==================== 统计 ====================
@@ -205,6 +276,8 @@ public class GradeServlet extends HttpServlet {
         sb.append("\"id\":\"").append(escape(student.getId())).append("\",")
                 .append("\"name\":\"").append(escape(student.getName())).append("\",")
                 .append("\"className\":\"").append(escape(student.getClassName())).append("\",")
+                .append("\"updatedBy\":\"").append(escape(student.getUpdatedBy())).append("\",")
+                .append("\"updatedAt\":\"").append(escape(student.getUpdatedAt())).append("\",")
                 .append("\"scores\":{");
         int index = 0;
         for (Map.Entry<String, Double> entry : student.getScores().entrySet()) {
@@ -217,6 +290,11 @@ public class GradeServlet extends HttpServlet {
                 .append(",\"average\":").append(number(student.getAverage()))
                 .append('}');
         return sb.toString();
+    }
+
+    private void sendDatabaseError(HttpServletResponse response) throws IOException {
+        sendJson(response, 500,
+                "{\"ok\":false,\"message\":\"数据库操作失败，请检查数据库配置后重试\"}");
     }
 
     private void sendJson(HttpServletResponse response, int status, String body) throws IOException {
@@ -269,7 +347,7 @@ public class GradeServlet extends HttpServlet {
 
     // ==================== 示例数据 ====================
 
-    private void initSampleData() {
+    private void initSampleData() throws DataAccessException {
         Student s1 = new Student("A001", "张三", "4A班");
         s1.setScore("语文", 88);
         s1.setScore("数学", 95);
